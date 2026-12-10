@@ -297,6 +297,14 @@ class PortalTests(unittest.TestCase):
         out = self._detect({"src/Main.java": "class Main {}"})
         self.assertNotIn("ui.roles", out)
 
+    def test_front_end_constants_named_like_roles_are_not_roles(self):
+        out = self._detect({
+            "src/components/JoinStudio.tsx": "const ROLE_INFO = 1; const ROLE_RANK = {}; export const x = ROLE_LABEL;",
+            "src/Service.java": "@PreAuthorize(\"hasRole('ADMIN')\") class Service { String r = \"ROLE_EDITOR\"; }",
+        })
+        names = out["security.roles"]["value"]
+        self.assertEqual(names, ["ADMIN", "EDITOR"])
+
 
 if __name__ == "__main__":
     unittest.main()
