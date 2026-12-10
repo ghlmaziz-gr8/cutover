@@ -143,9 +143,9 @@ test("How it is built, the hosting services and the dashboards show their counts
     "hosting.domain": f({ domain: "example.com", registrar: "GoDaddy" }),
     "ui.dashboards": f({ count: 2, names: ["Sales dashboard", "Reports"] }),
   }, "platform_engineer");
-  assert.equal(JSON.stringify(out.build), JSON.stringify([["Source files", "12 files, 3,456 lines of code"], ["Capabilities", "2: SIPHON transfers, Virtuoso"]]));
-  assert.equal(JSON.stringify(out.hosting), JSON.stringify([["Hosting", "Cloudflare (2 files)"], ["AI", "OpenAI (1 file)"], ["Domain", "example.com (registrar: GoDaddy)"]]));
-  assert.equal(JSON.stringify(out.data), JSON.stringify([["Dashboards", "2"], ["Dashboard names", "Sales dashboard, Reports"]]));
+  assert.equal(JSON.stringify(out.build), JSON.stringify([["Source files", "12 files, 3,456 lines of code"], ["Capabilities (2)", ["SIPHON transfers", "Virtuoso"]]]));
+  assert.equal(JSON.stringify(out.hosting), JSON.stringify([["Hosting (1)", ["Cloudflare (2 files)"]], ["AI (1)", ["OpenAI (1 file)"]], ["Domain", "example.com (registrar: GoDaddy)"]]));
+  assert.equal(JSON.stringify(out.data), JSON.stringify([["Dashboards", "2"], ["Dashboard names (2)", ["Sales dashboard", "Reports"]]]));
 });
 
 test("the APIs, background workers and AI agents show their counts on How it is built", () => {
@@ -156,14 +156,14 @@ test("the APIs, background workers and AI agents show their counts on How it is 
     "build.ai_agents": f({ count: 1, names: ["TransferAgent"] }),
   }, "platform_engineer");
   assert.equal(JSON.stringify(out.build), JSON.stringify([
-    ["APIs", "2: GET /api/visits, POST /api/visits"],
-    ["Background workers", "3: Scheduled job: src/jobs.ts; Queue consumer: src/q.ts"],
+    ["APIs (2)", ["GET /api/visits", "POST /api/visits"]],
+    ["Background workers (3)", ["Scheduled job: src/jobs.ts", "Queue consumer: src/q.ts"]],
     ["AI model calls", "4 in 2 files"],
-    ["AI agents", "1: TransferAgent"],
+    ["AI agents (1)", ["TransferAgent"]],
   ]));
 });
 
-test("edge functions, programs, email, personal data and feature names show on their cards", () => {
+test("edge functions, programs, email, personal data and feature names show on their cards as lists", () => {
   const out = summaryRows({
     "build.edge_functions": f({ count: 1, names: ["transfer-worker (Supabase)"], shared: ["_shared (Supabase)"] }),
     "build.programs": f({ count: 1, names: ["agent (Node program, polls for work over outbound HTTPS)"] }),
@@ -171,11 +171,13 @@ test("edge functions, programs, email, personal data and feature names show on t
     "build.email": f({ count: 1, providers: ["Resend"], senders: ["supabase/functions/transfer-worker/index.ts via Resend (sender from MAIL_FROM)"] }),
     "data.personal": f({ count: 1, tables: [{ table: "messages", columns: ["sender_email"] }], audit_tables: ["audit_events"], sign_in_accounts: true }),
   }, "platform_engineer");
-  assert.ok(out.build.some((r) => r[0] === "Edge functions" && r[1].includes("shared code: _shared (Supabase)")));
-  assert.ok(out.build.some((r) => r[0] === "Separate programs" && r[1].includes("polls for work")));
-  assert.ok(out.build.some((r) => r[0] === "Feature names found in the code" && r[1].includes("Vede")));
-  assert.ok(out.hosting.some((r) => r[0] === "Email delivery" && r[1].includes("Resend")));
-  assert.ok(out.data.some((r) => r[0] === "Personal data" && r[1].includes("messages (sender_email)")));
+  assert.ok(out.build.some((r) => r[0] === "Edge functions (1)" && r[1][0] === "transfer-worker (Supabase)"));
+  assert.ok(out.build.some((r) => r[0] === "Shared code (1)" && r[1][0] === "_shared (Supabase)"));
+  assert.ok(out.build.some((r) => r[0] === "Separate programs (1)" && r[1][0].includes("polls for work")));
+  assert.ok(out.build.some((r) => r[0] === "Feature names found in the code (1)" && r[1][0].includes("Vede")));
+  assert.ok(out.hosting.some((r) => r[0] === "Email delivery (1)" && r[1][0].includes("Resend")));
+  assert.ok(out.hosting.some((r) => r[0] === "Mail providers" && r[1] === "Resend"));
+  assert.ok(out.data.some((r) => r[0] === "Personal data (1 tables)" && r[1][0] === "messages (sender_email)"));
   assert.ok(out.data.some((r) => r[0] === "Sign-in accounts"));
-  assert.ok(out.data.some((r) => r[0] === "Audit and usage tables" && r[1] === "audit_events"));
+  assert.ok(out.data.some((r) => r[0] === "Audit and usage tables (1)" && r[1][0] === "audit_events"));
 });
