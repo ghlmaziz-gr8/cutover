@@ -6704,6 +6704,19 @@ button:not(:disabled):active{transform:scale(.965)}
       if (agents && typeof agents.count === "number") {
         out.build.push(["AI agents", agents.count ? `${agents.count}: ${(agents.names || []).join(", ")}` : "None named in the code"]);
       }
+      const edge = val("build.edge_functions");
+      if (edge && typeof edge.count === "number") {
+        const shared = (edge.shared || []).length ? ` (shared code: ${edge.shared.join(", ")})` : "";
+        out.build.push(["Edge functions", (edge.count ? `${edge.count}: ${(edge.names || []).join(", ")}` : "None found in the code") + shared]);
+      }
+      const programs = val("build.programs");
+      if (programs && typeof programs.count === "number") {
+        out.build.push(["Separate programs", programs.count ? (programs.names || []).join("; ") : "None found in the code"]);
+      }
+      const features = val("build.capability_names");
+      if (features && typeof features.count === "number") {
+        out.build.push(["Feature names found in the code", features.count ? (features.names || []).join("; ") : "None found"]);
+      }
     }
 
     if (["containers", "infrastructure"].some((k) => sees(role, k))) {
@@ -6721,6 +6734,10 @@ button:not(:disabled):active{transform:scale(.965)}
       }
       const domain = val("hosting.domain");
       if (domain && domain.domain) out.hosting.push(["Domain", `${domain.domain} (registrar: ${domain.registrar || "unknown"})`]);
+      const mail = val("build.email");
+      if (mail && typeof mail.count === "number") {
+        out.hosting.push(["Email delivery", mail.count ? `${(mail.providers || []).join(", ")}: ${(mail.senders || []).join("; ")}` : "No mail sending found in the code"]);
+      }
     }
 
     if (sees(role, "data")) {
@@ -6741,6 +6758,13 @@ button:not(:disabled):active{transform:scale(.965)}
       if (dash && typeof dash.count === "number") {
         out.data.push(["Dashboards", String(dash.count)]);
         if (dash.names && dash.names.length) out.data.push(["Dashboard names", dash.names.join(", ")]);
+      }
+      const personal = val("data.personal");
+      if (personal && typeof personal.count === "number") {
+        const parts = (personal.tables || []).map((t) => `${t.table} (${(t.columns || []).join(", ")})`);
+        out.data.push(["Personal data", personal.count ? `${personal.count} tables: ${parts.join("; ")}` : "No personal data columns found in the SQL"]);
+        if (personal.sign_in_accounts) out.data.push(["Sign-in accounts", "auth.users (the sign-in service's user table)"]);
+        if ((personal.audit_tables || []).length) out.data.push(["Audit and usage tables", personal.audit_tables.join(", ")]);
       }
     }
     return out;
@@ -9790,7 +9814,7 @@ a{color:#6d28d9;font-weight:600}`;
     box.appendChild(findingsMapSection(all, cur.viewer_role));
     const grid = el("div", null, "rgrid");
     // The findings the summary cards show are left out of the topic cards, so each appears once.
-    const SUMMARY_IDS = ["runtime.java", "runtime.spring_boot", "ui.endpoints", "ui.client_facing", "ui.screen_names", "ui.roles", "ui.page_preview", "app.purpose", "data.tables", "data.migrations", "infrastructure.as_code", "build.size", "build.capabilities", "build.apis", "build.workers", "build.ai_call_sites", "build.ai_agents", "hosting.services", "hosting.domain", "ui.dashboards"];
+    const SUMMARY_IDS = ["runtime.java", "runtime.spring_boot", "ui.endpoints", "ui.client_facing", "ui.screen_names", "ui.roles", "ui.page_preview", "app.purpose", "data.tables", "data.migrations", "infrastructure.as_code", "build.size", "build.capabilities", "build.apis", "build.workers", "build.ai_call_sites", "build.ai_agents", "build.edge_functions", "build.programs", "build.email", "build.capability_names", "data.personal", "hosting.services", "hosting.domain", "ui.dashboards"];
     const topic = all.filter((i) => !SUMMARY_IDS.includes(i.id));
     const extras = summaryRows(shown, cur.viewer_role);
     const EXTRA_BY_CARD = {

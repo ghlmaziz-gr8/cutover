@@ -21,7 +21,7 @@ jobs:
           python-version: "3.12"
       - name: Run the answer-key tests
         working-directory: engine
-        run: python -m unittest test_discover.py test_build_hosting.py -v
+        run: python -m unittest test_discover.py test_build_hosting.py test_components.py -v
 
       - name: Run the model purpose tests (keys never printed, code copies refused)
         working-directory: engine
