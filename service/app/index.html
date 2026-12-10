@@ -6584,7 +6584,17 @@ button:not(:disabled):active{transform:scale(.965)}
         kv.append(el("span", item.title), value);
       }
     }
-    for (const [k, v] of extraRows) kv.append(el("span", k), el("span", v));
+    for (const [k, v] of extraRows) {
+      if (Array.isArray(v) && v.length) {
+        // A list gets the full width of the card, with its label above it and one bullet per item.
+        kv.append(el("span", k, "kv-label kv-wide"));
+        const block = el("div", null, "kv-value kv-wide kv-block");
+        block.appendChild(valueNode(v));
+        kv.appendChild(block);
+      } else {
+        kv.append(el("span", k), el("span", String(v), "kv-value"));
+      }
+    }
     if (kv.childElementCount) c.appendChild(kv);
     if (found.length) c.appendChild(findingBars(found));
     const verified = found.filter((i) => i.confidence === "verified").length;
@@ -6687,15 +6697,15 @@ button:not(:disabled):active{transform:scale(.965)}
       }
       const caps = val("build.capabilities");
       if (caps && typeof caps.count === "number") {
-        out.build.push(["Capabilities", caps.count ? `${caps.count}: ${(caps.names || []).join(", ")}` : "None named in the README"]);
+        out.build.push([`Capabilities (${caps.count})`, caps.count ? caps.names || [] : "None named in the README"]);
       }
       const apis = val("build.apis");
       if (apis && typeof apis.count === "number") {
-        out.build.push(["APIs", apis.count ? `${apis.count}: ${(apis.names || []).join(", ")}` : "None found in the code"]);
+        out.build.push([`APIs (${apis.count})`, apis.count ? apis.names || [] : "None found in the code"]);
       }
       const workers = val("build.workers");
       if (workers && typeof workers.count === "number") {
-        out.build.push(["Background workers", workers.count ? `${workers.count}: ${(workers.names || []).join("; ")}` : "None found in the code"]);
+        out.build.push([`Background workers (${workers.count})`, workers.count ? workers.names || [] : "None found in the code"]);
       }
       const calls = val("build.ai_call_sites");
       if (calls && typeof calls.count === "number") {
@@ -6703,20 +6713,20 @@ button:not(:disabled):active{transform:scale(.965)}
       }
       const agents = val("build.ai_agents");
       if (agents && typeof agents.count === "number") {
-        out.build.push(["AI agents", agents.count ? `${agents.count}: ${(agents.names || []).join(", ")}` : "None named in the code"]);
+        out.build.push([`AI agents (${agents.count})`, agents.count ? agents.names || [] : "None named in the code"]);
       }
       const edge = val("build.edge_functions");
       if (edge && typeof edge.count === "number") {
-        const shared = (edge.shared || []).length ? ` (shared code: ${edge.shared.join(", ")})` : "";
-        out.build.push(["Edge functions", (edge.count ? `${edge.count}: ${(edge.names || []).join(", ")}` : "None found in the code") + shared]);
+        out.build.push([`Edge functions (${edge.count})`, edge.count ? edge.names || [] : "None found in the code"]);
+        if ((edge.shared || []).length) out.build.push([`Shared code (${edge.shared.length})`, edge.shared]);
       }
       const programs = val("build.programs");
       if (programs && typeof programs.count === "number") {
-        out.build.push(["Separate programs", programs.count ? (programs.names || []).join("; ") : "None found in the code"]);
+        out.build.push([`Separate programs (${programs.count})`, programs.count ? programs.names || [] : "None found in the code"]);
       }
       const features = val("build.capability_names");
       if (features && typeof features.count === "number") {
-        out.build.push(["Feature names found in the code", features.count ? (features.names || []).join("; ") : "None found"]);
+        out.build.push([`Feature names found in the code (${features.count})`, features.count ? features.names || [] : "None found"]);
       }
     }
 
@@ -6730,14 +6740,15 @@ button:not(:disabled):active{transform:scale(.965)}
       const services = val("hosting.services");
       if (services && typeof services === "object") {
         for (const [group, items] of Object.entries(services)) {
-          if (Array.isArray(items) && items.length) out.hosting.push([group, items.join(", ")]);
+          if (Array.isArray(items) && items.length) out.hosting.push([`${group} (${items.length})`, items]);
         }
       }
       const domain = val("hosting.domain");
       if (domain && domain.domain) out.hosting.push(["Domain", `${domain.domain} (registrar: ${domain.registrar || "unknown"})`]);
       const mail = val("build.email");
       if (mail && typeof mail.count === "number") {
-        out.hosting.push(["Email delivery", mail.count ? `${(mail.providers || []).join(", ")}: ${(mail.senders || []).join("; ")}` : "No mail sending found in the code"]);
+        out.hosting.push([`Email delivery (${mail.count})`, mail.count ? mail.senders || [] : "No mail sending found in the code"]);
+        if (mail.count) out.hosting.push(["Mail providers", (mail.providers || []).join(", ")]);
       }
     }
 
@@ -6758,14 +6769,14 @@ button:not(:disabled):active{transform:scale(.965)}
       const dash = val("ui.dashboards");
       if (dash && typeof dash.count === "number") {
         out.data.push(["Dashboards", String(dash.count)]);
-        if (dash.names && dash.names.length) out.data.push(["Dashboard names", dash.names.join(", ")]);
+        if (dash.names && dash.names.length) out.data.push([`Dashboard names (${dash.names.length})`, dash.names]);
       }
       const personal = val("data.personal");
       if (personal && typeof personal.count === "number") {
         const parts = (personal.tables || []).map((t) => `${t.table} (${(t.columns || []).join(", ")})`);
-        out.data.push(["Personal data", personal.count ? `${personal.count} tables: ${parts.join("; ")}` : "No personal data columns found in the SQL"]);
+        out.data.push([`Personal data (${personal.count} tables)`, personal.count ? parts : "No personal data columns found in the SQL"]);
         if (personal.sign_in_accounts) out.data.push(["Sign-in accounts", "auth.users (the sign-in service's user table)"]);
-        if ((personal.audit_tables || []).length) out.data.push(["Audit and usage tables", personal.audit_tables.join(", ")]);
+        if ((personal.audit_tables || []).length) out.data.push([`Audit and usage tables (${personal.audit_tables.length})`, personal.audit_tables]);
       }
     }
     return out;
