@@ -6451,7 +6451,8 @@ async function emailPeople(env, workspaceId, userIds, subject, text) {
 // The first failure is raised at the end, so the run is reported as failed.
 async function runRetention(env) {
   let firstError = null;
-  for (const step of [purgeExpired, purgeUnopened, trimLog, purgeClicks]) {
+  // The 90-day unopened deletion (purgeUnopened) is paused. Add it back to this list to re-enable it.
+  for (const step of [purgeExpired, trimLog, purgeClicks]) {
     try {
       await step(env);
     } catch (err) {
