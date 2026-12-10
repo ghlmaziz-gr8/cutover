@@ -131,5 +131,51 @@ class SqlTableNameTests(unittest.TestCase):
         self.assertEqual(out["data.tables"]["value"]["names"], ["orders", "plain_name", "visits"])
 
 
+class ApiWorkerAgentTests(unittest.TestCase):
+    def test_routes_from_several_frameworks_are_counted_once_each(self):
+        tmp, repo = make_repo({
+            "src/server.ts": "app.get('/api/visits', h);\napp.post('/api/visits', h);\n",
+            "api/main.py": "@app.get('/items')\ndef items(): pass\n",
+            "src/Controller.java": '@GetMapping("/patients")\n@RequestMapping(value = "/admin")\n',
+            "src/Api.cs": '[HttpPost("orders")]\n',
+        })
+        self.addCleanup(tmp.cleanup)
+        out: dict = {}
+        cd.detect_apis(repo, out)
+        names = out["build.apis"]["value"]["names"]
+        self.assertEqual(out["build.apis"]["value"]["count"], 6)
+        self.assertIn("GET /api/visits", names)
+        self.assertIn("POST orders", names)
+        self.assertIn("ANY /admin", names)
+
+    def test_workers_count_jobs_queues_and_cloudflare_crons(self):
+        tmp, repo = make_repo({
+            "wrangler.toml": '[triggers]\ncrons = ["17 3 * * *", "0 * * * *"]\n',
+            "src/jobs.java": "@Scheduled(cron = \"0 0 * * *\")\nvoid run() {}\n",
+            "src/listen.java": '@KafkaListener(topics = "x")\nvoid on() {}\n',
+            "README.md": "@Scheduled is mentioned here\n",
+        })
+        self.addCleanup(tmp.cleanup)
+        out: dict = {}
+        cd.detect_workers(repo, out)
+        value = out["build.workers"]["value"]
+        self.assertEqual(value["by_kind"]["Scheduled job (Cloudflare cron)"], 2)
+        self.assertEqual(value["by_kind"]["Scheduled job"], 1)
+        self.assertEqual(value["by_kind"]["Queue consumer"], 1)
+        self.assertEqual(value["count"], 4)
+
+    def test_ai_calls_and_named_agents_are_counted_separately(self):
+        tmp, repo = make_repo({
+            "src/ai.py": "client.chat.completions.create(model='m')\nclass TransferAgent:\n    pass\n",
+            "src/ua.ts": "const userAgent = req.headers['user-agent'];\n",
+            "db/schema.sql": "create table public.claim_agent_runs (id int);\n",
+        })
+        self.addCleanup(tmp.cleanup)
+        out: dict = {}
+        cd.detect_ai_agents(repo, out)
+        self.assertEqual(out["build.ai_call_sites"]["value"], {"count": 1, "files": 1})
+        self.assertEqual(out["build.ai_agents"]["value"]["names"], ["claim_agent_runs", "TransferAgent"])
+
+
 if __name__ == "__main__":
     unittest.main()
