@@ -6688,6 +6688,22 @@ button:not(:disabled):active{transform:scale(.965)}
       if (caps && typeof caps.count === "number") {
         out.build.push(["Capabilities", caps.count ? `${caps.count}: ${(caps.names || []).join(", ")}` : "None named in the README"]);
       }
+      const apis = val("build.apis");
+      if (apis && typeof apis.count === "number") {
+        out.build.push(["APIs", apis.count ? `${apis.count}: ${(apis.names || []).join(", ")}` : "None found in the code"]);
+      }
+      const workers = val("build.workers");
+      if (workers && typeof workers.count === "number") {
+        out.build.push(["Background workers", workers.count ? `${workers.count}: ${(workers.names || []).join("; ")}` : "None found in the code"]);
+      }
+      const calls = val("build.ai_call_sites");
+      if (calls && typeof calls.count === "number") {
+        out.build.push(["AI model calls", calls.count ? `${calls.count} in ${calls.files} files` : "None found in the code"]);
+      }
+      const agents = val("build.ai_agents");
+      if (agents && typeof agents.count === "number") {
+        out.build.push(["AI agents", agents.count ? `${agents.count}: ${(agents.names || []).join(", ")}` : "None named in the code"]);
+      }
     }
 
     if (["containers", "infrastructure"].some((k) => sees(role, k))) {
@@ -9765,7 +9781,7 @@ a{color:#6d28d9;font-weight:600}`;
     box.appendChild(findingsMapSection(all, cur.viewer_role));
     const grid = el("div", null, "rgrid");
     // The findings the summary cards show are left out of the topic cards, so each appears once.
-    const SUMMARY_IDS = ["runtime.java", "runtime.spring_boot", "ui.endpoints", "ui.client_facing", "ui.screen_names", "ui.roles", "ui.page_preview", "app.purpose", "data.tables", "data.migrations", "infrastructure.as_code", "build.size", "build.capabilities", "hosting.services", "hosting.domain", "ui.dashboards"];
+    const SUMMARY_IDS = ["runtime.java", "runtime.spring_boot", "ui.endpoints", "ui.client_facing", "ui.screen_names", "ui.roles", "ui.page_preview", "app.purpose", "data.tables", "data.migrations", "infrastructure.as_code", "build.size", "build.capabilities", "build.apis", "build.workers", "build.ai_call_sites", "build.ai_agents", "hosting.services", "hosting.domain", "ui.dashboards"];
     const topic = all.filter((i) => !SUMMARY_IDS.includes(i.id));
     const extras = summaryRows(shown, cur.viewer_role);
     const EXTRA_BY_CARD = {

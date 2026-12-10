@@ -1334,6 +1334,112 @@ def detect_registrar(repo: Repo, out: dict, lookup: bool) -> None:
                               note="The name servers show who runs DNS for the domain. The registrar is usually the same company, but confirm it with the domain account.")
 
 
+# ---- APIs, background workers and AI agents -------------------------------------------------------
+# Routes the application exposes, jobs it runs without a user, calls it makes to an AI model, and agents it names.
+API_PATTERNS = [
+    # Express, Koa, Fastify and Cloudflare routers: app.get('/path', ...)
+    re.compile(r"\b(?:app|router|server|fastify|api|route)\.(get|post|put|delete|patch)\(\s*['\"`](/[^'\"`\s]*)"),
+    # FastAPI and Flask: @app.get('/path'), @app.route('/path')
+    re.compile(r"@(?:app|router|bp|blueprint|api)\.(get|post|put|delete|patch|route)\(\s*['\"](/[^'\"]*)"),
+    # Spring: @GetMapping("/path"), @RequestMapping(value = "/path")
+    re.compile(r"@(Get|Post|Put|Delete|Patch|Request)Mapping\(\s*(?:value\s*=\s*|path\s*=\s*)?['\"](/[^'\"]*)"),
+    # ASP.NET: [HttpGet("path")]
+    re.compile(r"\[(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch)\(\s*['\"]([^'\"]*)"),
+]
+WORKER_PATTERNS = [
+    ("Scheduled job", re.compile(r"@Scheduled\b|\bcron\.schedule\(|\bnode-cron\b|\bschedule\.every\(|@scheduled_job|RecurringJob\.AddOrUpdate|\bsp_add_job\b|(?i:CREATE\s+EVENT)\b")),
+    ("Queue consumer", re.compile(r"@(?:Jms|Kafka|Rabbit|Sqs)Listener\b|new\s+Worker\(|\bbullmq\b|\bshared_task\b|@app\.task\b|@celery\.task\b|async\s+queue\s*\(\s*batch")),
+    ("Background service", re.compile(r"\bBackgroundService\b|\bIHostedService\b|async\s+scheduled\s*\(")),
+]
+AI_CALL_RX = re.compile(r"chat\.completions\.create\(|messages\.create\(|messages\.stream\(|responses\.create\(|generateContent\(|ChatCompletion\.create\(|\.converse\(|InvokeModel\(")
+AGENT_DECLARATION_RX = re.compile(r"\b(?:class|def|function|interface|struct|const|let|var|void)\s+(\w*[Aa]gent\w*)")
+SQL_AGENT_TABLE_RX = re.compile(r"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[`\"\[]?\w+[`\"\]]?\s*\.\s*)?[`\"\[]?(\w*agent\w*)", re.I)
+NOT_AGENTS = {"useragent", "user_agent"}
+
+
+def _route_method(raw: str) -> str:
+    raw = raw.replace("Http", "").replace("Mapping", "").lower()
+    return "ANY" if raw in ("request", "route") else raw.upper()
+
+
+def detect_apis(repo: Repo, out: dict) -> None:
+    routes: set[str] = set()
+    files: set[str] = set()
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not _in_source(p) or p.endswith(PROSE_EXT):
+            continue
+        for rx in API_PATTERNS:
+            for m in rx.finditer(t):
+                path = m.group(2) if m.lastindex and m.lastindex >= 2 else ""
+                routes.add(f"{_route_method(m.group(1))} {path}".strip())
+                files.add(p)
+    names = sorted(routes, key=str.lower)
+    out["build.apis"] = F("build.apis", "stack", "APIs the application exposes",
+                          {"count": len(names), "names": names[:200]}, "verified" if names else "inferred", files,
+                          note="Routes written in the code, for web frameworks and their annotations. Routes built at run time, or defined outside the project, are not found.")
+
+
+def detect_workers(repo: Repo, out: dict) -> None:
+    by_kind: Counter = Counter()
+    where: set[str] = set()
+    files: set[str] = set()
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not _in_source(p) or p.endswith(PROSE_EXT):
+            continue
+        for kind, rx in WORKER_PATTERNS:
+            n = len(rx.findall(t))
+            if n:
+                by_kind[kind] += n
+                where.add(f"{kind}: {p}")
+                files.add(p)
+    toml = repo.files.get("wrangler.toml")
+    if isinstance(toml, str):
+        m = re.search(r"crons\s*=\s*\[([^\]]*)\]", toml)
+        if m:
+            c = len(re.findall(r"['\"][^'\"]+['\"]", m.group(1)))
+            if c:
+                by_kind["Scheduled job (Cloudflare cron)"] += c
+                where.add("Scheduled job (Cloudflare cron): wrangler.toml")
+                files.add("wrangler.toml")
+    total = sum(by_kind.values())
+    out["build.workers"] = F("build.workers", "stack", "Background workers and scheduled jobs",
+                             {"count": total, "names": sorted(where, key=str.lower)[:200], "by_kind": dict(by_kind)},
+                             "verified" if total else "inferred", files,
+                             note="Scheduled jobs, queue consumers and background services written in the code, counted by the number of definitions. Jobs defined in the database or on a server outside the project are not found.")
+
+
+def detect_ai_agents(repo: Repo, out: dict) -> None:
+    sites = 0
+    site_files: set[str] = set()
+    names: set[str] = set()
+    name_files: set[str] = set()
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not _in_source(p) or p.endswith(PROSE_EXT):
+            continue
+        n = len(AI_CALL_RX.findall(t))
+        if n:
+            sites += n
+            site_files.add(p)
+        for m in AGENT_DECLARATION_RX.finditer(t):
+            if m.group(1).lower() not in NOT_AGENTS:
+                names.add(m.group(1))
+                name_files.add(p)
+        if p.lower().endswith(".sql"):
+            for m in SQL_AGENT_TABLE_RX.finditer(t):
+                names.add(m.group(1))
+                name_files.add(p)
+    out["build.ai_call_sites"] = F("build.ai_call_sites", "stack", "AI model calls in the code",
+                                   {"count": sites, "files": len(site_files)}, "verified" if sites else "inferred", site_files,
+                                   note="Calls to a model's chat, message or generate functions, counted by call. A call that goes through a wrapper function is counted once, where the wrapper is called.")
+    unique = {}
+    for n in sorted(names, key=str.lower):
+        unique.setdefault(n.lower(), n)
+    listed = sorted(unique.values(), key=str.lower)
+    out["build.ai_agents"] = F("build.ai_agents", "stack", "AI agents named in the code",
+                               {"count": len(listed), "names": listed[:200]}, "inferred", name_files,
+                               note="Classes, functions and tables whose names contain 'agent'. Confirm the list with the team: a name with 'agent' is not always an AI agent.")
+
+
 def detect_build_and_hosting(repo: Repo, out: dict) -> None:
     lookup = os.environ.get("CUTOVER_LOOKUP_REGISTRAR", "0") == "1"
     detect_size(repo, out)
@@ -1341,6 +1447,9 @@ def detect_build_and_hosting(repo: Repo, out: dict) -> None:
     detect_dashboards(repo, out)
     detect_services(repo, out)
     detect_registrar(repo, out, lookup)
+    detect_apis(repo, out)
+    detect_workers(repo, out)
+    detect_ai_agents(repo, out)
 
 
 def analyze(repo: Repo, root: Path, now: dt.datetime, source: dict, metadata: list[dict] | None = None) -> dict:

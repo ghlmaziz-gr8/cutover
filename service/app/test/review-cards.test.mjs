@@ -147,3 +147,18 @@ test("How it is built, the hosting services and the dashboards show their counts
   assert.equal(JSON.stringify(out.hosting), JSON.stringify([["Hosting", "Cloudflare (2 files)"], ["AI", "OpenAI (1 file)"], ["Domain", "example.com (registrar: GoDaddy)"]]));
   assert.equal(JSON.stringify(out.data), JSON.stringify([["Dashboards", "2"], ["Dashboard names", "Sales dashboard, Reports"]]));
 });
+
+test("the APIs, background workers and AI agents show their counts on How it is built", () => {
+  const out = summaryRows({
+    "build.apis": f({ count: 2, names: ["GET /api/visits", "POST /api/visits"] }),
+    "build.workers": f({ count: 3, names: ["Scheduled job: src/jobs.ts", "Queue consumer: src/q.ts"], by_kind: {} }),
+    "build.ai_call_sites": f({ count: 4, files: 2 }),
+    "build.ai_agents": f({ count: 1, names: ["TransferAgent"] }),
+  }, "platform_engineer");
+  assert.equal(JSON.stringify(out.build), JSON.stringify([
+    ["APIs", "2: GET /api/visits, POST /api/visits"],
+    ["Background workers", "3: Scheduled job: src/jobs.ts; Queue consumer: src/q.ts"],
+    ["AI model calls", "4 in 2 files"],
+    ["AI agents", "1: TransferAgent"],
+  ]));
+});
