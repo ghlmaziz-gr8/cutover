@@ -1457,6 +1457,190 @@ def detect_ai_agents(repo: Repo, out: dict) -> None:
                                note="Classes, functions and tables whose names contain 'agent'. Confirm the list with the team: a name with 'agent' is not always an AI agent.")
 
 
+# ---- Edge functions, separate programs, email, personal data and capability names ------------------
+EDGE_FUNCTION_DIRS = [
+    (re.compile(r"^supabase/functions/([^/]+)/"), "Supabase"),
+    (re.compile(r"^netlify/functions/([^/]+?)(?:\.\w+)?(?:/|$)"), "Netlify"),
+    (re.compile(r"^functions/([^/]+)/"), "Firebase"),
+    (re.compile(r"^api/([^/]+?)\.(?:js|ts|py)$"), "Vercel"),
+]
+SHARED_FUNCTION_NAMES = {"_shared", "shared"}
+MANIFEST_KIND = {"package.json": "Node", "pyproject.toml": "Python", "setup.py": "Python", "requirements.txt": "Python",
+                 "pom.xml": "Java", "build.gradle": "Java", "go.mod": "Go", "Cargo.toml": "Rust", "composer.json": "PHP", "Gemfile": "Ruby"}
+POLL_RX = re.compile(r"setInterval\(|\bpoll\w*\(|while\s*\(\s*true\s*\)|while\s+True\s*:")
+OUTBOUND_HTTP_RX = re.compile(r"\bfetch\(|https?://|\baxios\b|requests\.(?:get|post)\(|\bhttp\.request\(|HttpClient\b")
+MAIL_PROVIDERS = [
+    (re.compile(r"api\.resend\.com|\bresend\.emails\b"), "Resend"),
+    (re.compile(r"api\.sendgrid\.com|@sendgrid/|\bSendGridClient\b"), "SendGrid"),
+    (re.compile(r"api\.mailgun\.net"), "Mailgun"),
+    (re.compile(r"\bnodemailer\b|\bsmtplib\b|\bSmtpClient\b|\bMailKit\b"), "SMTP"),
+    (re.compile(r"\bsendmail\b|\bMailMessage\b"), "Sendmail or mail message"),
+]
+SENDER_SETTING_RX = re.compile(r"\b([A-Z][A-Z0-9_]*(?:FROM|SENDER)[A-Z0-9_]*)\b")
+PERSONAL_COLUMN_RX = re.compile(r"e[-_]?mail|phone|mobile|address|first_?name|last_?name|full_?name|surname|birth|\bdob\b|\bssn\b|passport|national_?id|tax_?id|ip_?address|gender|nationality|salary", re.I)
+AUDIT_TABLE_RX = re.compile(r"audit|usage|\blog|event|history|trace|activity", re.I)
+CREATE_TABLE_BODY_RX = re.compile(r"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[`\"\[]?\w+[`\"\]]?\s*\.\s*)?[`\"\[]?(\w+)[`\"\]]?\s*\((.*?)\)\s*;", re.I | re.S)
+COLUMN_SKIP = {"primary", "foreign", "unique", "constraint", "check", "index", "key", "exclude"}
+CAPABILITY_STOP = {
+    "test", "tests", "spec", "index", "main", "config", "utils", "util", "common", "shared", "component", "components", "page", "pages",
+    "screen", "screens", "model", "models", "route", "routes", "type", "types", "service", "services", "library", "lib", "source", "app",
+    "apps", "data", "user", "users", "admin", "auth", "login", "logout", "setting", "settings", "home", "list", "view", "views", "form",
+    "forms", "table", "tables", "create", "update", "delete", "helper", "helpers", "style", "styles", "layout", "assets", "public",
+    "static", "build", "dist", "node", "package", "readme", "license", "migration", "migrations", "supabase", "functions", "function",
+    "handler", "handlers", "controller", "controllers", "repository", "repositories", "dashboard", "dashboards", "report", "reports",
+    "status", "state", "event", "events", "audit", "usage", "project", "projects", "member", "members", "invite", "invites", "account",
+    "accounts", "client", "clients", "server", "worker", "workers", "job", "jobs", "queue", "queues", "schema", "schemas", "default",
+    "example", "examples", "sample", "samples", "temp", "tmp", "draft", "drafts", "copy", "backup", "agent", "agents", "connection",
+    "connections", "connector", "connectors", "transfer", "transfers", "stage", "stages", "run", "runs", "item", "items", "file", "files",
+    "key", "keys", "token", "tokens", "value", "values", "name", "names", "number", "text", "email", "emails", "time", "date", "dates",
+    "start", "finish", "finished", "started", "error", "errors", "result", "results", "message", "messages", "config", "settings",
+}
+
+
+def _split_identifier(name: str) -> list[str]:
+    parts = re.split(r"[-_.\s]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name))
+    return [p.lower() for p in parts if p]
+
+
+def _sql_tables(repo: Repo):
+    """Each table created in the project's SQL: (table name, column names, the file it is in)."""
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not p.lower().endswith(".sql") or not _in_source(p):
+            continue
+        for m in CREATE_TABLE_BODY_RX.finditer(t):
+            columns, depth, cur = [], 0, ""
+            for ch in m.group(2):
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                if ch == "," and depth == 0:
+                    columns.append(cur)
+                    cur = ""
+                else:
+                    cur += ch
+            columns.append(cur)
+            names = []
+            for c in columns:
+                tok = c.strip().split()
+                if tok:
+                    name = tok[0].strip('`"[]').lower()
+                    if name and name not in COLUMN_SKIP:
+                        names.append(name)
+            yield m.group(1), names, p
+
+
+def detect_edge_functions(repo: Repo, out: dict) -> None:
+    names: set[str] = set()
+    shared: set[str] = set()
+    files: set[str] = set()
+    for p in repo.paths:
+        if not _in_source(p):
+            continue
+        for rx, label in EDGE_FUNCTION_DIRS:
+            m = rx.match(p)
+            if not m:
+                continue
+            fn = m.group(1)
+            if fn.lower() in SHARED_FUNCTION_NAMES:
+                shared.add(f"{fn} ({label})")
+            else:
+                names.add(f"{fn} ({label})")
+            files.add(p)
+    listed = sorted(names, key=str.lower)
+    out["build.edge_functions"] = F("build.edge_functions", "stack", "Edge and serverless functions",
+                                    {"count": len(listed), "names": listed[:200], "shared": sorted(shared, key=str.lower)[:50]},
+                                    "verified" if listed else "inferred", files,
+                                    note="Each function folder or file in a standard location (Supabase, Netlify, Firebase, Vercel). Shared code folders are listed separately because they are not functions themselves.")
+
+
+def detect_separate_programs(repo: Repo, out: dict) -> None:
+    programs = []
+    for p in sorted(repo.paths):
+        name = p.rsplit("/", 1)[-1]
+        if "/" not in p or name not in MANIFEST_KIND or not _in_source(p):
+            continue
+        folder = p.rsplit("/", 1)[0]
+        members = [f for f, t in repo.files.items() if f.startswith(folder + "/") and isinstance(t, str) and _in_source(f)]
+        polls = any(POLL_RX.search(repo.files[f]) and OUTBOUND_HTTP_RX.search(repo.files[f]) for f in members)
+        programs.append({"path": folder, "kind": MANIFEST_KIND[name], "polls_for_work": polls, "files": len(members)})
+    labels = []
+    for pr in programs:
+        extra = ", polls for work over outbound HTTPS" if pr["polls_for_work"] else ""
+        labels.append(f"{pr['path']} ({pr['kind']} program{extra})")
+    out["build.programs"] = F("build.programs", "stack", "Separate programs in the project",
+                              {"count": len(labels), "names": labels[:200], "details": programs[:50]},
+                              "verified" if labels else "inferred", [pr["path"] for pr in programs],
+                              note="A folder with its own package or build file is a separate program. 'Polls for work' means its code checks for work on a timer and reaches out over HTTP, not that it accepts incoming calls.")
+
+
+def detect_email(repo: Repo, out: dict) -> None:
+    sending = []
+    providers: set[str] = set()
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not _in_source(p) or p.endswith(PROSE_EXT):
+            continue
+        found = [label for rx, label in MAIL_PROVIDERS if rx.search(t)]
+        if not found:
+            continue
+        providers.update(found)
+        settings = sorted(set(SENDER_SETTING_RX.findall(t)))
+        sending.append({"path": p, "providers": found, "sender_settings": settings})
+    labels = [f"{s['path']} via {', '.join(s['providers'])}" + (f" (sender from {', '.join(s['sender_settings'])})" if s["sender_settings"] else " (sender not set in this file)") for s in sending]
+    out["build.email"] = F("build.email", "infrastructure", "Email the application sends",
+                           {"count": len(sending), "providers": sorted(providers), "senders": labels[:200]},
+                           "verified" if sending else "inferred", [s["path"] for s in sending],
+                           note="Files that call a mail service or build a message. The sender is the setting the file reads (for example MAIL_FROM). A sender set somewhere else is not traced.")
+
+
+def detect_personal_data(repo: Repo, out: dict) -> None:
+    tables = []
+    audit = []
+    evidence: set[str] = set()
+    for name, columns, p in _sql_tables(repo):
+        personal = [c for c in columns if PERSONAL_COLUMN_RX.search(c)]
+        if personal:
+            tables.append({"table": name, "columns": personal})
+            evidence.add(p)
+        if AUDIT_TABLE_RX.search(name):
+            audit.append(name)
+            evidence.add(p)
+    auth_users = any(isinstance(t, str) and "auth.users" in t for p, t in repo.files.items() if _in_source(p))
+    out["data.personal"] = F("data.personal", "data", "Personal data stored",
+                             {"count": len(tables), "tables": tables[:200], "audit_tables": sorted(set(audit))[:200], "sign_in_accounts": auth_users},
+                             "verified" if tables or auth_users else "inferred", sorted(evidence)[:200],
+                             note="Columns whose names suggest personal information (email, phone, name, address, date of birth, identifiers). The names are a guide: confirm each column with the team, because a column called address may hold a server address.")
+
+
+def detect_capability_names(repo: Repo, out: dict) -> None:
+    """Distinctive words that name features across the code: in file and folder names, edge functions and table names."""
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for p in repo.paths:
+        if not _in_source(p):
+            continue
+        for part in p.split("/")[:-1]:
+            for tok in _split_identifier(part):
+                counts[tok]["folder"] += 1
+        stem = p.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        for tok in _split_identifier(stem):
+            counts[tok]["file"] += 1
+    for name, _, _ in _sql_tables(repo):
+        for tok in _split_identifier(name):
+            counts[tok]["table"] += 1
+    scored = []
+    for tok, kinds in counts.items():
+        if len(tok) < 4 or tok in CAPABILITY_STOP or tok.isdigit():
+            continue
+        total = sum(kinds.values())
+        if len(kinds) >= 2 and total >= 4:
+            scored.append((total, tok, kinds))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    names = [f"{tok.capitalize()} ({total} places in the code)" for total, tok, _ in scored[:40]]
+    out["build.capability_names"] = F("build.capability_names", "stack", "Feature names found across the code",
+                                      {"count": len(names), "names": names},
+                                      "inferred", [], note="Distinctive words that appear in file, folder and table names across the project. Each one is a candidate feature. Confirm the list with the team, and add any feature the names do not show.")
+
+
 def detect_build_and_hosting(repo: Repo, out: dict) -> None:
     lookup = os.environ.get("CUTOVER_LOOKUP_REGISTRAR", "0") == "1"
     detect_size(repo, out)
@@ -1467,6 +1651,11 @@ def detect_build_and_hosting(repo: Repo, out: dict) -> None:
     detect_apis(repo, out)
     detect_workers(repo, out)
     detect_ai_agents(repo, out)
+    detect_edge_functions(repo, out)
+    detect_separate_programs(repo, out)
+    detect_email(repo, out)
+    detect_personal_data(repo, out)
+    detect_capability_names(repo, out)
 
 
 def analyze(repo: Repo, root: Path, now: dt.datetime, source: dict, metadata: list[dict] | None = None) -> dict:

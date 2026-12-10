@@ -162,3 +162,20 @@ test("the APIs, background workers and AI agents show their counts on How it is 
     ["AI agents", "1: TransferAgent"],
   ]));
 });
+
+test("edge functions, programs, email, personal data and feature names show on their cards", () => {
+  const out = summaryRows({
+    "build.edge_functions": f({ count: 1, names: ["transfer-worker (Supabase)"], shared: ["_shared (Supabase)"] }),
+    "build.programs": f({ count: 1, names: ["agent (Node program, polls for work over outbound HTTPS)"] }),
+    "build.capability_names": f({ count: 1, names: ["Vede (5 places in the code)"] }),
+    "build.email": f({ count: 1, providers: ["Resend"], senders: ["supabase/functions/transfer-worker/index.ts via Resend (sender from MAIL_FROM)"] }),
+    "data.personal": f({ count: 1, tables: [{ table: "messages", columns: ["sender_email"] }], audit_tables: ["audit_events"], sign_in_accounts: true }),
+  }, "platform_engineer");
+  assert.ok(out.build.some((r) => r[0] === "Edge functions" && r[1].includes("shared code: _shared (Supabase)")));
+  assert.ok(out.build.some((r) => r[0] === "Separate programs" && r[1].includes("polls for work")));
+  assert.ok(out.build.some((r) => r[0] === "Feature names found in the code" && r[1].includes("Vede")));
+  assert.ok(out.hosting.some((r) => r[0] === "Email delivery" && r[1].includes("Resend")));
+  assert.ok(out.data.some((r) => r[0] === "Personal data" && r[1].includes("messages (sender_email)")));
+  assert.ok(out.data.some((r) => r[0] === "Sign-in accounts"));
+  assert.ok(out.data.some((r) => r[0] === "Audit and usage tables" && r[1] === "audit_events"));
+});
