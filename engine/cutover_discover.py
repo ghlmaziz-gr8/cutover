@@ -1137,6 +1137,211 @@ def git_dates_for(root: Path) -> dict:
         return {}
 
 
+# ---- How it is built, what it does, and where it is hosted ----------------------------------------
+# The size of the source, the capabilities the project describes, the dashboards it draws, the services the code
+# calls, and (only when turned on) the registrar of the application's domain. The rules are generic, so they
+# apply to every application that is reviewed.
+SIZE_SKIP_SEGMENTS = {"node_modules", "vendor", "dist", "build", "target", "bin", "obj", "__pycache__", ".venv", "venv",
+                      ".git", "packages", ".wrangler", "wrangler-out"}
+MINIFIED_RX = re.compile(r"\.min\.(js|css)$")
+PROSE_EXT = (".md", ".txt", ".rst", ".adoc")
+UI_EXT = (".html", ".htm", ".tsx", ".jsx", ".vue", ".svelte", ".razor", ".cshtml", ".jsp", ".aspx", ".py", ".js", ".ts")
+DASHBOARD_RX = re.compile(r"dashboard|analytics|metrics|kpi|scorecard|overview|insights", re.I)
+CHART_RX = re.compile(r"chart\.js|new Chart\(|recharts|highcharts|apexcharts|echarts|plotly|google\.visualization|chartjs")
+SERVICE_LIMIT = 60
+
+# (group, name, path pattern or None, text pattern or None). Text is matched in code and config, never in prose files.
+SERVICES = [
+    ("Hosting", "Cloudflare", r"(^|/)wrangler\.(toml|jsonc?)$", r"workers\.dev|pages\.dev|api\.cloudflare\.com|wrangler"),
+    ("Hosting", "GitHub (source code and Actions)", r"^\.github/", None),
+    ("Hosting", "Netlify", r"(^|/)netlify\.toml$", r"netlify\.app"),
+    ("Hosting", "Vercel", r"(^|/)vercel\.json$", r"vercel\.app"),
+    ("Hosting", "Heroku", r"(^|/)Procfile$", r"herokuapp\.com"),
+    ("Hosting", "Microsoft Azure", None, r"azurewebsites\.net|blob\.core\.windows\.net|@azure/|Microsoft\.Azure"),
+    ("Hosting", "Amazon Web Services", None, r"amazonaws\.com|@aws-sdk/|import boto3"),
+    ("Hosting", "Google Cloud", None, r"\.run\.app|cloud\.google\.com|@google-cloud/"),
+    ("Database", "Supabase", r"^supabase/", r"supabase\.co\b|@supabase/|supabase-js|SUPABASE_URL"),
+    ("Database", "Firebase", None, r"firebaseio\.com|@firebase/|firebase/firestore"),
+    ("Email", "Resend", None, r"api\.resend\.com|from ['\"]resend['\"]|require\(['\"]resend['\"]\)|\bresend==|['\"]resend['\"]\s*:"),
+    ("Email", "SendGrid", None, r"api\.sendgrid\.com|@sendgrid/"),
+    ("Email", "Mailgun", None, r"api\.mailgun\.net"),
+    ("Authentication", "Auth0", None, r"[Aa]uth0"),
+    ("Authentication", "Clerk", None, r"@clerk/"),
+    ("Authentication", "Microsoft Entra ID (Azure AD)", None, r"login\.microsoftonline\.com|@azure/msal|\bmsal\b|AddMicrosoftIdentityWebApp|Microsoft\.Identity"),
+    ("Authentication", "Okta", None, r"\bOkta\b|\bokta\b"),
+    ("Authentication", "Amazon Cognito", None, r"[Cc]ognito"),
+    ("Authentication", "Keycloak", None, r"[Kk]eycloak"),
+    ("Authentication", "Google sign-in", None, r"accounts\.google\.com|google-auth"),
+    ("Authentication", "Passport.js", None, r"require\(['\"]passport|from ['\"]passport"),
+    ("Authentication", "SAML single sign-on", None, r"\bSAML\b|saml2"),
+    ("Authentication", "OpenID Connect or OAuth 2.0", None, r"openid-client|OpenIdConnect|oauth2"),
+    ("AI", "OpenAI", None, r"api\.openai\.com|from ['\"]openai['\"]|import openai|OpenAI\("),
+    ("AI", "Anthropic (Claude)", None, r"api\.anthropic\.com|@anthropic-ai/sdk|import anthropic|Anthropic\("),
+    ("AI", "Google Gemini", None, r"generativelanguage\.googleapis\.com|@google/genai|google\.generativeai|vertexai"),
+    ("AI", "Azure OpenAI", None, r"openai\.azure\.com"),
+    ("AI", "Amazon Bedrock", None, r"bedrock-runtime|BedrockRuntime"),
+    ("AI", "Groq", None, r"api\.groq\.com"),
+    ("AI", "Mistral AI", None, r"api\.mistral\.ai"),
+    ("AI", "Hugging Face", None, r"api-inference\.huggingface\.co|huggingface_hub|@huggingface/"),
+]
+REGISTRAR_BY_NAME_SERVER = [
+    ("domaincontrol.com", "GoDaddy"), ("cloudflare.com", "Cloudflare"), ("registrar-servers.com", "Namecheap"),
+    ("awsdns", "Amazon Route 53"), ("googledomains.com", "Google Domains (now Squarespace)"),
+    ("azure-dns", "Microsoft Azure DNS"), ("name.com", "Name.com"), ("dnsimple.com", "DNSimple"),
+]
+APP_DOMAIN_RX = re.compile(r"(?:APP_ORIGIN|APP_URL|APP_BASE_URL|BASE_URL|PUBLIC_URL|SITE_URL|homepage)\s*[:=]\s*[\"']?https?://([A-Za-z0-9.-]+)")
+
+
+def _in_source(path: str) -> bool:
+    """A file that is the project's own code or config, not a dependency, a build output or a minified bundle."""
+    return not any(seg in SIZE_SKIP_SEGMENTS for seg in path.split("/")[:-1]) and not MINIFIED_RX.search(path)
+
+
+def detect_size(repo: Repo, out: dict) -> None:
+    """Every text file in the project, counted as files and as lines. Dependencies, build output and minified files are left out."""
+    files = lines = 0
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not _in_source(p):
+            continue
+        files += 1
+        lines += t.count("\n") + (1 if t and not t.endswith("\n") else 0)
+    out["build.size"] = F("build.size", "stack", "Source files and lines of code", {"files": files, "lines": lines}, "verified", [],
+                          note="Counts every text file in the project, except dependency folders, build output and minified files. Binary files are not counted, and lines are counted as written in the files.")
+
+
+def detect_capabilities(out: dict) -> None:
+    """The capabilities the project describes, taken from the section headings of its own README."""
+    purpose = out.get("app.purpose") or {}
+    value = purpose.get("value") if isinstance(purpose.get("value"), dict) else {}
+    names = [str(f).strip() for f in (value.get("features") or []) if str(f).strip()]
+    seen, unique = set(), []
+    for n in names:
+        if n.lower() not in seen:
+            seen.add(n.lower())
+            unique.append(n)
+    out["build.capabilities"] = F("build.capabilities", "stack", "Capabilities the project describes",
+                                  {"count": len(unique), "names": unique[:200]}, "inferred", purpose.get("evidence") or [],
+                                  note="Taken from the section headings in the project's own README, so the names are the ones the project uses. Confirm the list with the team."
+                                  if unique else "The README has no section list, so no capabilities could be named.")
+
+
+def _screen_name(path: str) -> str:
+    base = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if base.lower() == "index" and "/" in path:
+        base = path.split("/")[-2]
+    base = re.sub(r"[-_]+", " ", base).strip()
+    return base[:1].upper() + base[1:]
+
+
+def detect_dashboards(repo: Repo, out: dict) -> None:
+    """Pages that look like dashboards: their name or path says so, or they draw charts."""
+    found: dict[str, str] = {}  # lower-case name -> the file it came from
+    for p, t in repo.files.items():
+        if not isinstance(t, str) or not p.endswith(UI_EXT) or not _in_source(p):
+            continue
+        if not (DASHBOARD_RX.search(p) or CHART_RX.search(t)):
+            continue
+        name = _screen_name(p)
+        if name and name.lower() not in found:
+            found[name.lower()] = p
+    names = [_screen_name(p) for p in sorted(found.values(), key=str.lower)]
+    out["ui.dashboards"] = F("ui.dashboards", "data", "Dashboards in the application",
+                             {"count": len(names), "names": names[:200]}, "inferred", sorted(found.values())[:200],
+                             note="A page counts when its name or path says dashboard, analytics, metrics, KPI, scorecard, overview or insights, or when it draws a chart. Confirm the list with the team: a page named overview is not always a dashboard.")
+
+
+def detect_services(repo: Repo, out: dict) -> None:
+    """Services the code calls, grouped by what they do. Each one is listed with the files that show it."""
+    hits: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for group, name, path_rx, text_rx in SERVICES:
+        for p in repo.paths:
+            if not _in_source(p):
+                continue
+            if path_rx and re.search(path_rx, p):
+                hits[(group, name)].add(p)
+            text = repo.files.get(p)
+            if text_rx and isinstance(text, str) and not p.endswith(PROSE_EXT) and re.search(text_rx, text):
+                hits[(group, name)].add(p)
+    grouped: dict[str, list[str]] = defaultdict(list)
+    evidence: set[str] = set()
+    for (group, name), files in sorted(hits.items(), key=lambda kv: (kv[0][0], kv[0][1].lower())):
+        grouped[group].append(f"{name} ({len(files)} file{'s' if len(files) != 1 else ''})")
+        evidence |= files
+    if grouped:
+        out["hosting.services"] = F("hosting.services", "infrastructure", "Services the application uses",
+                                    {group: items[:SERVICE_LIMIT] for group, items in grouped.items()}, "verified", evidence,
+                                    note="Found in the project's code and configuration, not in its documents. Each service is listed with the number of files that use it. Check each one against the accounts the team actually holds.")
+
+
+def app_domain(repo: Repo) -> str | None:
+    """The domain the application is served from, from a GitHub Pages CNAME file or from a configured site address."""
+    for p in ("CNAME", "public/CNAME", "docs/CNAME"):
+        if p not in repo.paths:
+            continue
+        try:
+            text = (repo.root / p).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if text.strip():
+            host = text.strip().splitlines()[0].strip().lower()
+            if _public_host(host):
+                return host
+    counts: Counter = Counter()
+    for p, t in repo.files.items():
+        if isinstance(t, str) and _in_source(p) and not p.endswith(PROSE_EXT):
+            for m in APP_DOMAIN_RX.finditer(t):
+                if _public_host(m.group(1).lower()):
+                    counts[m.group(1).lower()] += 1
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def registrable(host: str) -> str:
+    """The name a registrar sells: the last two labels. Multi-part public suffixes such as .co.uk are not handled."""
+    return ".".join(host.split(".")[-2:])
+
+
+def name_servers(domain: str) -> list[str] | None:
+    """The name servers of a domain, from dig. None when dig is not installed or does not answer."""
+    try:
+        res = subprocess.run(["dig", "+short", "NS", domain], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    servers = sorted({line.strip().rstrip(".").lower() for line in res.stdout.splitlines() if line.strip()})
+    return servers or None
+
+
+def detect_registrar(repo: Repo, out: dict, lookup: bool) -> None:
+    """The domain of the application. The registrar is looked up only when the user has turned the lookup on."""
+    domain = app_domain(repo)
+    if not domain:
+        out["hosting.domain"] = F("hosting.domain", "infrastructure", "Domain of the application", None, "inferred", [],
+                                  note="No domain was found in the code or configuration, so no registrar lookup was made.")
+        return
+    base = registrable(domain)
+    if not lookup:
+        out["hosting.domain"] = F("hosting.domain", "infrastructure", "Domain of the application", {"domain": base, "registrar": "not looked up"},
+                                  "inferred", [], note="The registrar lookup is off by default. Turn it on to read the name servers of this domain.")
+        return
+    servers = name_servers(base)
+    if servers is None:
+        out["hosting.domain"] = F("hosting.domain", "infrastructure", "Domain of the application", {"domain": base, "registrar": "lookup unavailable"},
+                                  "inferred", [], note="The name servers could not be read in this run, so the registrar is unknown.")
+        return
+    registrar = next((name for key, name in REGISTRAR_BY_NAME_SERVER if any(key in s for s in servers)), "unknown")
+    out["hosting.domain"] = F("hosting.domain", "infrastructure", "Domain of the application",
+                              {"domain": base, "registrar": registrar, "name_servers": servers}, "verified", [],
+                              note="The name servers show who runs DNS for the domain. The registrar is usually the same company, but confirm it with the domain account.")
+
+
+def detect_build_and_hosting(repo: Repo, out: dict) -> None:
+    lookup = os.environ.get("CUTOVER_LOOKUP_REGISTRAR", "0") == "1"
+    detect_size(repo, out)
+    detect_capabilities(out)
+    detect_dashboards(repo, out)
+    detect_services(repo, out)
+    detect_registrar(repo, out, lookup)
+
+
 def analyze(repo: Repo, root: Path, now: dt.datetime, source: dict, metadata: list[dict] | None = None) -> dict:
     out: dict = {}
     detect_stack(repo, out)
@@ -1154,6 +1359,7 @@ def analyze(repo: Repo, root: Path, now: dt.datetime, source: dict, metadata: li
     detect_containers(repo, out)
     detect_delivery(repo, out)
     detect_infrastructure(repo, out)
+    detect_build_and_hosting(repo, out)
     for item in out.values():
         item["point"] = is_point(item)
     return {
