@@ -246,6 +246,22 @@ class PortalTests(unittest.TestCase):
         self.assertNotIn("SECRET_TOKEN_123", blob)
         self.assertNotIn("secret.example", blob)
 
+    def test_a_script_drawn_page_shows_the_text_of_its_components(self):
+        out = self._detect({
+            "index.html": '<!doctype html><html><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>',
+            "src/pages/Home.tsx": (
+                "export default function Home() {\n"
+                "  return <main><h1>metoDATO</h1><p>Welcome to the portal</p>"
+                "<input placeholder=\"Search cases\" /><span>{count}</span></main>;\n}"
+            ),
+            "src/lib/api.ts": "export const x = 1;",
+        })
+        page = out["ui.page_preview"]["value"]["pages"][0]
+        self.assertEqual(page["kind"], "scripted")
+        texts = [n["children"][0] for n in page["tree"]]
+        self.assertEqual(texts, ["metoDATO", "Welcome to the portal", "Search cases"])
+        self.assertIn("layout is a guess", page["reasons"][0])
+
     def test_a_bare_page_reports_no_layout_elements(self):
         out = self._detect({"web/templates/results.html": "<html><body>Results</body></html>"})
         screen = out["ui.screen_names"]["value"]["screens"][0]

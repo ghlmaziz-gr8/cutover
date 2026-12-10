@@ -630,6 +630,33 @@ def page_preview(text: str):
     }
 
 
+COMPONENT_EXT_RX = re.compile(r"\.(jsx|tsx|vue|svelte)$", re.I)
+COMPONENT_TEXT_RX = re.compile(r">\s*([^<>{}\n]{2,%d})\s*<" % PREVIEW_TEXT_MAX)
+COMPONENT_ATTR_RX = re.compile(r"\b(placeholder|aria-label|alt|title)=\"([^\"{}]{2,%d})\"" % PREVIEW_TEXT_MAX)
+COMPONENT_CODE_RX = re.compile(r"[;=]|=>|\\|\$\{|//")
+PREVIEW_COMPONENT_MAX = 40
+
+
+def component_text(repo: Repo):
+    """Visible text written into a script-drawn page's components: the text between tags and the labels on
+    inputs and images. Only the words are kept, never the code around them. Returns (nodes, truncated)."""
+    nodes: list = []
+    truncated = False
+    for p in sorted(repo.files):
+        if not COMPONENT_EXT_RX.search(p) or not _in_source(p) or re.search(r"(test|spec|stories)", p, re.I):
+            continue
+        text = repo.files[p]
+        found = [clean_preview_text(m.group(1)) for m in COMPONENT_TEXT_RX.finditer(text)]
+        found += [clean_preview_text(m.group(2)) for m in COMPONENT_ATTR_RX.finditer(text)]
+        for t in found:
+            if not t or not re.search(r"[A-Za-z]", t) or COMPONENT_CODE_RX.search(t):
+                continue
+            if len(nodes) >= PREVIEW_COMPONENT_MAX:
+                return nodes, True
+            nodes.append({"tag": "p", "children": [t]})
+    return nodes, truncated
+
+
 def _has_text(nodes) -> bool:
     """True when the tree has any visible text anywhere in it."""
     for n in nodes:
@@ -694,6 +721,12 @@ def detect_ui(repo: Repo, out: dict) -> None:
         pv = page_preview(repo.files.get(p, ""))
         if pv is None:
             continue
+        if pv["kind"] == "scripted":
+            # The shell has no text, so the words the page's components contain stand in for it.
+            nodes, cut = component_text(repo)
+            if nodes:
+                pv["tree"], pv["truncated"] = nodes, cut
+                pv["reasons"] = ["A script draws this page. The text is taken from the page's components in the code, so the layout is a guess"]
         previews.append({"name": label_for.get(p, p.rsplit("/", 1)[-1]), "path": p, **pv})
         if len(previews) == 4:
             break

@@ -7120,7 +7120,7 @@ button:not(:disabled):active{transform:scale(.965)}
           const shots = pg.shots || {};
           const names = Object.keys(shots);
           [...tabs.children].forEach((b, j) => b.classList.toggle("on", j === i));
-          if (pg.kind === "scripted" && !names.length) {
+          if (pg.kind === "scripted" && !names.length && !(pg.tree || []).length) {
             // The markup is only a shell: a script draws the page in the browser, so there is nothing to show here.
             frame.style.display = "none";
             shotBox.style.display = "none";
@@ -7149,7 +7149,9 @@ button:not(:disabled):active{transform:scale(.965)}
             frame.style.display = "block";
             frame.srcdoc = pageSrcdoc(pg);
           }
-          note.textContent = pg.kind === "dynamic"
+          note.textContent = pg.kind === "scripted"
+            ? "A script draws this page. The text below is what its components contain, in no set layout."
+            : pg.kind === "dynamic"
             ? "Dynamic page. Values are sample data, because the code loads them from a template, a loop or the page script."
             : names.length
               ? "Screenshot of the page as a browser drew it from the code. Dynamic data is not loaded."
