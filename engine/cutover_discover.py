@@ -615,12 +615,29 @@ def page_preview(text: str):
     parser = _PreviewParser()
     parser.feed(text)
     parser.close()
+    # A page with no text in its markup (an app shell, which a script fills in) has nothing to draw. It is marked
+    # as scripted, so the card says why it is empty rather than showing a blank frame.
+    if not _has_text(parser.root["children"]):
+        kind = "scripted"
+        reasons = ["The markup holds no text. A script in the browser draws the page, so only its shell is known"]
+    else:
+        kind = "dynamic" if reasons else "static"
     return {
-        "kind": "dynamic" if reasons else "static",
+        "kind": kind,
         "reasons": reasons,
         "tree": parser.root["children"],
         "truncated": parser.truncated,
     }
+
+
+def _has_text(nodes) -> bool:
+    """True when the tree has any visible text anywhere in it."""
+    for n in nodes:
+        if isinstance(n, str) and n.strip():
+            return True
+        if isinstance(n, dict) and _has_text(n.get("children", [])):
+            return True
+    return False
 
 
 def detect_ui(repo: Repo, out: dict) -> None:

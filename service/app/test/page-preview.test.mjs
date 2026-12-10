@@ -1,0 +1,12 @@
+// Run: node --test service/app/test/page-preview.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+test("a page drawn by a script says so, instead of showing a blank frame", () => {
+  assert.ok(html.includes('pg.kind === "scripted" && !names.length'), "the scripted page branch is there");
+  assert.ok(html.includes("A script in the browser draws this page"), "the explanation is shown");
+  assert.ok(html.includes('${scripted} drawn by script'), "the chip counts scripted pages");
+});
