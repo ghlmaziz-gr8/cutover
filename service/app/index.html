@@ -678,8 +678,10 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:12
 .cols>div>i{align-self:end;display:block;height:var(--h);min-height:3px;border-radius:6px 6px 2px 2px;background:var(--grad)}
 .rgrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:14px}
 .rcard{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin-top:10px;font-size:14px}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:6px 14px;margin-top:10px;font-size:14px;text-align:left}
 .kv span:nth-child(odd){color:var(--muted)}
+/* On a narrow card the label sits above its value, so the value gets the full width. */
+@media (max-width:520px){.kv{grid-template-columns:minmax(0,1fr)}.kv span:nth-child(odd){margin-top:6px}}
 .tags{margin-top:10px}
 /* The path to a modernized application: stage cards that unlock one after another */
 .stage-path{margin:6px 0 22px}
