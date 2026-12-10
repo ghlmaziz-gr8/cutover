@@ -118,5 +118,18 @@ class RegistrarTests(unittest.TestCase):
         self.assertIsNone(out["hosting.domain"]["value"])
 
 
+class SqlTableNameTests(unittest.TestCase):
+    def test_a_schema_prefix_is_skipped_so_the_table_is_named(self):
+        tmp, repo = make_repo({
+            "db/schema.sql": "CREATE TABLE public.visits (id int);\n"
+                             "create table if not exists [dbo].[orders] (id int);\n"
+                             "CREATE TABLE plain_name (id int);\n",
+        })
+        self.addCleanup(tmp.cleanup)
+        out: dict = {}
+        cd.detect_data(repo, out)
+        self.assertEqual(out["data.tables"]["value"]["names"], ["orders", "plain_name", "visits"])
+
+
 if __name__ == "__main__":
     unittest.main()
