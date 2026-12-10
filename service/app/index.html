@@ -6614,7 +6614,7 @@ button:not(:disabled):active{transform:scale(.965)}
   // Built only from findings this viewer may see.
   function summaryRows(shown, role) {
     const val = (id) => (shown[id] ? shown[id].value : undefined);
-    const out = { app: [], appTags: [], hosting: [], data: [] };
+    const out = { app: [], appTags: [], hosting: [], data: [], build: [] };
 
     if (["stack", "ui_portal", "infrastructure"].some((k) => sees(role, k))) {
       const purpose = val("app.purpose");
@@ -6632,12 +6632,33 @@ button:not(:disabled):active{transform:scale(.965)}
       if (shown["ui.client_facing"] && shown["ui.client_facing"].confidence !== "verified") out.appTags.push(["Inferred: client-facing", "t-inf"]);
     }
 
+    // How it is built: the size of the source and the capabilities the project describes.
+    if (sees(role, "stack")) {
+      const size = val("build.size");
+      if (size && typeof size.files === "number" && typeof size.lines === "number") {
+        out.build.push(["Source files", `${size.files} files, ${size.lines.toLocaleString("en-US")} lines of code`]);
+      }
+      const caps = val("build.capabilities");
+      if (caps && typeof caps.count === "number") {
+        out.build.push(["Capabilities", caps.count ? `${caps.count}: ${(caps.names || []).join(", ")}` : "None named in the README"]);
+      }
+    }
+
     if (["containers", "infrastructure"].some((k) => sees(role, k))) {
       const iac = val("infrastructure.as_code");
       if (iac) {
         const files = Object.values(iac).filter((n) => typeof n === "number").reduce((a, b) => a + b, 0);
         out.hosting.push(["Infrastructure as code", files ? `${files} files` : "Not defined as code"]);
       }
+      // The services the code calls, grouped: hosting, database, email, sign-in and AI.
+      const services = val("hosting.services");
+      if (services && typeof services === "object") {
+        for (const [group, items] of Object.entries(services)) {
+          if (Array.isArray(items) && items.length) out.hosting.push([group, items.join(", ")]);
+        }
+      }
+      const domain = val("hosting.domain");
+      if (domain && domain.domain) out.hosting.push(["Domain", `${domain.domain} (registrar: ${domain.registrar || "unknown"})`]);
     }
 
     if (sees(role, "data")) {
@@ -6652,6 +6673,12 @@ button:not(:disabled):active{transform:scale(.965)}
         } else {
           out.data.push(["Databases found", String(count)]);
         }
+      }
+      // Dashboards: how many pages look like dashboards, and what they are called.
+      const dash = val("ui.dashboards");
+      if (dash && typeof dash.count === "number") {
+        out.data.push(["Dashboards", String(dash.count)]);
+        if (dash.names && dash.names.length) out.data.push(["Dashboard names", dash.names.join(", ")]);
       }
     }
     return out;
@@ -9658,11 +9685,12 @@ a{color:#6d28d9;font-weight:600}`;
     box.appendChild(findingsMapSection(all, cur.viewer_role));
     const grid = el("div", null, "rgrid");
     // The findings the summary cards show are left out of the topic cards, so each appears once.
-    const SUMMARY_IDS = ["runtime.java", "runtime.spring_boot", "ui.endpoints", "ui.client_facing", "ui.screen_names", "ui.roles", "ui.page_preview", "app.purpose", "data.tables", "data.migrations", "infrastructure.as_code"];
+    const SUMMARY_IDS = ["runtime.java", "runtime.spring_boot", "ui.endpoints", "ui.client_facing", "ui.screen_names", "ui.roles", "ui.page_preview", "app.purpose", "data.tables", "data.migrations", "infrastructure.as_code", "build.size", "build.capabilities", "hosting.services", "hosting.domain", "ui.dashboards"];
     const topic = all.filter((i) => !SUMMARY_IDS.includes(i.id));
     const extras = summaryRows(shown, cur.viewer_role);
     const EXTRA_BY_CARD = {
       "What it is": { rows: extras.app, tags: extras.appTags },
+      "How it is built": { rows: extras.build },
       "How it is hosted": { rows: extras.hosting },
       "Its data": { rows: extras.data },
     };

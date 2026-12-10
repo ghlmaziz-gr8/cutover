@@ -134,3 +134,16 @@ test("each screen's own step label matches the header: Name is step 1 of 7, thro
   assert.equal(label("s-next"), "Step 6 of 7");
   assert.equal(label("s-deeper"), "Step 7 of 7");
 });
+
+test("How it is built, the hosting services and the dashboards show their counts and names", () => {
+  const out = summaryRows({
+    "build.size": f({ files: 12, lines: 3456 }),
+    "build.capabilities": f({ count: 2, names: ["SIPHON transfers", "Virtuoso"] }),
+    "hosting.services": f({ Hosting: ["Cloudflare (2 files)"], AI: ["OpenAI (1 file)"] }),
+    "hosting.domain": f({ domain: "example.com", registrar: "GoDaddy" }),
+    "ui.dashboards": f({ count: 2, names: ["Sales dashboard", "Reports"] }),
+  }, "platform_engineer");
+  assert.equal(JSON.stringify(out.build), JSON.stringify([["Source files", "12 files, 3,456 lines of code"], ["Capabilities", "2: SIPHON transfers, Virtuoso"]]));
+  assert.equal(JSON.stringify(out.hosting), JSON.stringify([["Hosting", "Cloudflare (2 files)"], ["AI", "OpenAI (1 file)"], ["Domain", "example.com (registrar: GoDaddy)"]]));
+  assert.equal(JSON.stringify(out.data), JSON.stringify([["Dashboards", "2"], ["Dashboard names", "Sales dashboard, Reports"]]));
+});
