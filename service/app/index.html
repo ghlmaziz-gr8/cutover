@@ -803,6 +803,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:12
     .screen-name{overflow-wrap:anywhere;font-size:14px}
     .screen-frame{display:block;width:100%;height:420px;border:0;background:#fff}
     .ds-group{margin-top:10px}
+    .long-list>summary{cursor:pointer;font-weight:600;color:#6d28d9;margin:6px 0}
     .ds-group-title{font-weight:700;margin:0 0 4px}
     .ds-list{list-style:none;padding:0;margin:0;columns:2 240px;column-gap:24px;max-height:360px;overflow:auto}
     .ds-item{break-inside:avoid;padding:2px 0;font-size:13px}
@@ -7174,6 +7175,31 @@ button:not(:disabled):active{transform:scale(.965)}
     const kids = (n.children || []).map(renderPreviewNode).join("");
     return `<${tag}>${kids}</${tag}>`;
   }
+  // Any bulleted or numbered list with more than five items starts collapsed, behind a button that shows all of them.
+  // It runs on the whole page and on lists added later, so no screen has to call it.
+  const LONG_LIST_MIN = 5;
+  function collapseLongLists(root) {
+    const lists = root.matches && root.matches("ul,ol") ? [root] : [];
+    if (root.querySelectorAll) lists.push(...root.querySelectorAll("ul,ol"));
+    for (const list of lists) {
+      if (list.dataset.longList || list.children.length <= LONG_LIST_MIN) continue;
+      list.dataset.longList = "1";
+      const wrap = document.createElement("details");
+      wrap.className = "long-list";
+      const label = document.createElement("summary");
+      label.textContent = `Show all ${list.children.length} items`;
+      list.before(wrap);
+      wrap.append(label, list);
+    }
+  }
+  function startLongLists() {
+    collapseLongLists(document.body);
+    new MutationObserver((mutations) => {
+      for (const m of mutations) for (const n of m.addedNodes) if (n.nodeType === 1) collapseLongLists(n);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.body) startLongLists(); else document.addEventListener("DOMContentLoaded", startLongLists);
+
   function pageSrcdoc(pg) {
     const css = `body{margin:0;padding:18px;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1e1b3a;background:#fff}
 h1{font-size:28px;margin:.4em 0;line-height:1.15}h2{font-size:22px;margin:.5em 0}h3{font-size:18px;margin:.5em 0}h4{font-size:16px;margin:.5em 0}
