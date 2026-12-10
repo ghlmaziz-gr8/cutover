@@ -26,6 +26,12 @@ def _finding(report: dict, fid: str) -> dict | None:
     return item if isinstance(item, dict) else None
 
 
+def _list_finding(report: dict, fid: str) -> list:
+    """The list a finding holds as its value, or [] when the finding is absent or holds no list."""
+    value = (_finding(report, fid) or {}).get("value")
+    return [v for v in value if str(v).strip()] if isinstance(value, list) else []
+
+
 def _value(report: dict, fid: str) -> dict:
     item = _finding(report, fid)
     value = (item or {}).get("value")
@@ -184,19 +190,27 @@ def _workflows(report: dict) -> list[dict]:
     return points
 
 
+IAC_COUNT_KEYS = ("terraform_files", "bicep_files", "helm_charts", "cloudformation_templates", "kubernetes_manifests")
+
+
 def _architecture(report: dict) -> dict:
+    """The layers the diagram draws. A layer is added only when the code shows it, so a finding that
+    reports "none found" never puts its layer on the diagram."""
     layers = []
     roles = _value(report, "ui.roles").get("roles") or {}
-    if roles:
-        layers.append({"layer": "Users", "detail": _names(roles.keys(), 6), "category": "ui_portal", "basis": "ui.roles"})
-    screens = _value(report, "ui.screens").get("count")
-    if isinstance(screens, int) and _finding(report, "ui.screens"):
-        layers.append({"layer": "Screens", "detail": f"{screens} screens", "category": "ui_portal", "basis": "ui.screens"})
+    role_names = [str(r) for r in roles] if roles else _list_finding(report, "security.roles")
+    if role_names:
+        basis = "ui.roles" if roles else "security.roles"
+        layers.append({"layer": "Users", "detail": _names(role_names, 6), "category": "ui_portal", "basis": basis})
+    screens = _finding(report, "ui.screens")
+    screen_count = (screens or {}).get("value")
+    if isinstance(screen_count, int) and not isinstance(screen_count, bool) and screen_count > 0:
+        layers.append({"layer": "Screens", "detail": f"{screen_count} screens", "category": "ui_portal", "basis": "ui.screens"})
     # The endpoint finding carries its annotation count and controller count; it does not carry a "count" key.
     endpoint_value = _value(report, "ui.endpoints")
     endpoints = _count(endpoint_value, "endpoint_annotations")
     controllers = _count(endpoint_value, "controllers")
-    if endpoints is not None and _finding(report, "ui.endpoints"):
+    if endpoints and _finding(report, "ui.endpoints"):
         detail = f"{endpoints} endpoints"
         if controllers is not None:
             detail += f" in {controllers} controllers"
@@ -207,12 +221,15 @@ def _architecture(report: dict) -> dict:
     if tables is not None and table_basis:
         layers.append({"layer": "Data", "detail": f"{tables} tables", "category": "data", "basis": table_basis})
     hosting = []
-    if _finding(report, "containers.images"):
-        hosting.append("containers")
-    if _finding(report, "infrastructure.as_code"):
+    iac = _value(report, "infrastructure.as_code")
+    has_iac = any(isinstance(iac.get(k), int) and iac.get(k) > 0 for k in IAC_COUNT_KEYS)
+    if has_iac:
         hosting.append("infrastructure as code")
+    if _list_finding(report, "containers.images"):
+        hosting.append("containers")
     if hosting:
-        layers.append({"layer": "Hosting", "detail": " and ".join(hosting), "category": "infrastructure", "basis": "infrastructure.as_code" if "infrastructure as code" in hosting else "containers.images"})
+        layers.append({"layer": "Hosting", "detail": " and ".join(hosting), "category": "infrastructure",
+                       "basis": "infrastructure.as_code" if has_iac else "containers.images"})
     return {"layers": layers}
 
 

@@ -796,8 +796,11 @@ def detect_ui(repo: Repo, out: dict) -> None:
         for m in re.finditer(r"hasAnyRole\(([^)]*)\)|@(?:RolesAllowed|Secured)\(([^)]*)\)", t):
             for q in re.findall(r"['\"]([A-Za-z0-9_]+)['\"]", m.group(1) or m.group(2) or ""):
                 add(q, p)
-        for m in re.finditer(r"\bROLE_[A-Z][A-Z0-9_]*\b", t):
-            add(m.group(0), p)
+        # Spring and .NET role names (ROLE_ADMIN) are server-side. In front-end code the same prefix is a constant
+        # such as ROLE_INFO or ROLE_RANK, so it is not a role there.
+        if p.endswith((".java", ".kt", ".xml", ".yml", ".yaml", ".properties", ".cs")):
+            for m in re.finditer(r"\bROLE_[A-Z][A-Z0-9_]*\b", t):
+                add(m.group(0), p)
     ev = set().union(*roles.values()) if roles else set()
     out["security.roles"] = F(
         "security.roles", "security", "Roles found in code", sorted(roles), "verified", ev,

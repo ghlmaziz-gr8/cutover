@@ -54,11 +54,38 @@ class BuildTests(unittest.TestCase):
     def test_architecture_layers_follow_the_findings(self):
         doc = dd.build(report(
             finding("ui.roles", "ui_portal", {"count": 2, "roles": {"nurse": 1, "admin": 2}}),
-            finding("ui.screens", "ui_portal", {"count": 4, "screens": []}),
+            finding("ui.screens", "ui_portal", 4),
             finding("data.tables", "data", {"count": 9, "names": []}),
         ))
         layers = [(layer["layer"], layer["detail"]) for layer in doc["architecture"]["layers"]]
         self.assertEqual(layers, [("Users", "nurse, admin"), ("Screens", "4 screens"), ("Data", "9 tables")])
+
+    def test_roles_from_the_security_list_give_the_users_layer_when_no_access_rules_name_them(self):
+        doc = dd.build(report(
+            finding("security.roles", "security", ["admin", "nurse", "viewer", "owner"]),
+        ))
+        layer = doc["architecture"]["layers"][0]
+        self.assertEqual((layer["layer"], layer["detail"], layer["basis"]), ("Users", "admin, nurse, viewer, owner", "security.roles"))
+
+    def test_a_finding_that_says_none_was_found_draws_no_layer(self):
+        doc = dd.build(report(
+            finding("ui.endpoints", "ui_portal", {"controllers": 0, "endpoint_annotations": 0, "names": []}),
+            finding("ui.screens", "ui_portal", 0),
+            finding("containers.images", "containers", []),
+            finding("infrastructure.as_code", "infrastructure", {"terraform_files": 0, "bicep_files": 0, "helm_charts": 0,
+                                                                 "cloudformation_templates": 0, "kubernetes_manifests": 0}),
+        ))
+        self.assertEqual(doc["architecture"]["layers"], [])
+
+    def test_hosting_names_only_what_the_code_shows(self):
+        doc = dd.build(report(
+            finding("containers.images", "containers", [{"file": "Dockerfile", "image": "node:20"}]),
+            finding("infrastructure.as_code", "infrastructure", {"terraform_files": 0, "bicep_files": 0, "helm_charts": 2,
+                                                                 "cloudformation_templates": 0, "kubernetes_manifests": 0}),
+        ))
+        hosting = [layer for layer in doc["architecture"]["layers"] if layer["layer"] == "Hosting"][0]
+        self.assertEqual(hosting["detail"], "infrastructure as code and containers")
+        self.assertEqual(hosting["basis"], "infrastructure.as_code")
 
     def test_the_services_layer_uses_the_endpoint_counts_and_names(self):
         doc = dd.build(report(
