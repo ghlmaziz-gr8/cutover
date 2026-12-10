@@ -7122,7 +7122,7 @@ button:not(:disabled):active{transform:scale(.965)}
           const shots = pg.shots || {};
           const names = Object.keys(shots);
           [...tabs.children].forEach((b, j) => b.classList.toggle("on", j === i));
-          if (pg.kind === "scripted" && !names.length && !(pg.tree || []).length) {
+          if (pg.kind === "scripted" && !names.length && !previewHasText(pg.tree)) {
             // The markup is only a shell: a script draws the page in the browser, so there is nothing to show here.
             frame.style.display = "none";
             shotBox.style.display = "none";
@@ -7214,6 +7214,11 @@ button:not(:disabled):active{transform:scale(.965)}
     }).observe(document.body, { childList: true, subtree: true });
   }
   if (document.body) startLongLists(); else document.addEventListener("DOMContentLoaded", startLongLists);
+
+  // True only when the tree holds visible words. Empty boxes from a shell do not count as a preview.
+  function previewHasText(nodes) {
+    return (nodes || []).some((n) => (typeof n === "string" ? n.trim() !== "" : previewHasText(n.children)));
+  }
 
   function pageSrcdoc(pg) {
     const css = `body{margin:0;padding:18px;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1e1b3a;background:#fff}

@@ -727,6 +727,8 @@ def detect_ui(repo: Repo, out: dict) -> None:
             if nodes:
                 pv["tree"], pv["truncated"] = nodes, cut
                 pv["reasons"] = ["A script draws this page. The text is taken from the page's components in the code, so the layout is a guess"]
+            else:
+                pv["tree"] = []  # only the empty shell boxes, which would draw a blank frame
         previews.append({"name": label_for.get(p, p.rsplit("/", 1)[-1]), "path": p, **pv})
         if len(previews) == 4:
             break
