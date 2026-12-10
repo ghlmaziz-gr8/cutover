@@ -177,5 +177,15 @@ class ApiWorkerAgentTests(unittest.TestCase):
         self.assertEqual(out["build.ai_agents"]["value"]["names"], ["claim_agent_runs", "TransferAgent"])
 
 
+class PagePreviewTests(unittest.TestCase):
+    def test_an_app_shell_with_no_text_is_marked_scripted(self):
+        shell = '<!doctype html><html><head><script type="module" src="/a.js"></script></head><body><div id="root"></div></body></html>'
+        self.assertEqual(cd.page_preview(shell)["kind"], "scripted")
+
+    def test_a_page_with_text_is_still_static(self):
+        page = "<html><body><h1>Visits</h1><p>Book a visit.</p></body></html>"
+        self.assertEqual(cd.page_preview(page)["kind"], "static")
+
+
 if __name__ == "__main__":
     unittest.main()
