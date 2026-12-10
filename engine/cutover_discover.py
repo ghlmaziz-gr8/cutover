@@ -757,7 +757,8 @@ def detect_data(repo: Repo, out: dict) -> None:
     sql = [p for p in repo.paths if p.lower().endswith(".sql") and p in repo.files]
     tables: dict[str, set[str]] = defaultdict(set)
     for p in sql:
-        for m in re.finditer(r'create\s+table\s+(?:if\s+not\s+exists\s+)?[`"\[]?([A-Za-z_][\w$]*)', repo.files[p], re.I):
+        # An optional schema before the name (public.visits, [dbo].[orders]) is skipped, so the table is named, not its schema.
+        for m in re.finditer(r'create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[`"\[]?[A-Za-z_][\w$]*[`"\]]?\s*\.\s*)?[`"\[]?([A-Za-z_][\w$]*)', repo.files[p], re.I):
             tables[m.group(1).lower()].add(p)
     ev = set().union(*tables.values()) if tables else set()
     out["data.tables"] = F(
