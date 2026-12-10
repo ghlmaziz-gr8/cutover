@@ -802,6 +802,10 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:12
     .screen-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
     .screen-name{overflow-wrap:anywhere;font-size:14px}
     .screen-frame{display:block;width:100%;height:420px;border:0;background:#fff}
+    .screen-zoom{position:fixed;inset:0;z-index:1000;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+    .screen-zoom-box{width:min(1400px,100%);height:min(92vh,1000px);display:flex;flex-direction:column;background:var(--card);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+    .screen-zoom-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+    .screen-zoom-frame{flex:1;width:100%;border:0;background:#fff}
 .dp-shot{max-height:560px;overflow:auto;background:#fff}
 .dp-shot img{display:block;width:100%;height:auto}
 .dp-sizes{display:flex;gap:6px;padding:8px;position:sticky;top:0;background:#fff;z-index:1}
@@ -5305,6 +5309,11 @@ button:not(:disabled):active{transform:scale(.965)}
         });
         actions.appendChild(del);
       }
+      const zoom = el("button", "Enlarge", "ghost small-btn");
+      zoom.type = "button";
+      zoom.setAttribute("aria-label", `Enlarge the screen ${sc.name || ""}`.trim());
+      zoom.addEventListener("click", () => openScreenZoom(sc));
+      actions.appendChild(zoom);
       const dl = el("button", "Download PNG", "ghost small-btn");
       dl.type = "button";
       dl.addEventListener("click", async () => {
@@ -5331,6 +5340,38 @@ button:not(:disabled):active{transform:scale(.965)}
     }
     c.appendChild(grid);
     return c;
+  }
+
+  // Opens one drawn screen full size, over the page. It closes with its Close button, a click on the dark area or Escape.
+  // The screen is shown in the same sandboxed frame as the card, so it runs nothing from the page.
+  function openScreenZoom(sc) {
+    const overlay = el("div", null, "screen-zoom");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", `Screen drawn by AI: ${sc.name || ""}`);
+    const box = el("div", null, "screen-zoom-box");
+    const head = el("div", null, "screen-zoom-head");
+    const title = el("b", sc.name || "Screen", "screen-name");
+    const close = el("button", "Close", "ghost small-btn");
+    close.type = "button";
+    const frame = document.createElement("iframe");
+    frame.className = "screen-zoom-frame";
+    frame.setAttribute("sandbox", "");
+    frame.setAttribute("title", `Screen drawn by AI: ${sc.name || ""}`);
+    frame.srcdoc = sc.html;
+    const done = () => {
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+    };
+    const onKey = (e) => { if (e.key === "Escape") done(); };
+    close.addEventListener("click", done);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) done(); });
+    document.addEventListener("keydown", onKey);
+    head.append(title, close);
+    box.append(head, frame);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    close.focus();
   }
 
   // A screen drawn by the model, as a PNG. The markup is read into a detached copy, with scripts, links, frames and
